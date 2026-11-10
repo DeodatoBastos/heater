@@ -2,15 +2,8 @@
 set -euo pipefail
 
 INSTALL_DIR="${HEATER_INSTALL_DIR:-$HOME/.local/bin}"
+REPO_GIT_URL="https://github.com/DeodatoBastos/heater.git"
 REPO_ARCHIVE_URL="https://github.com/DeodatoBastos/heater/archive/refs/heads/main.tar.gz"
-TMP_BUILD_DIR=""
-
-cleanup_temp_dir() {
-    if [ -n "$TMP_BUILD_DIR" ] && [ -d "$TMP_BUILD_DIR" ]; then
-        rm -rf "$TMP_BUILD_DIR"
-    fi
-}
-trap cleanup_temp_dir EXIT
 
 download_to_stdout() {
     local url="$1"
@@ -55,10 +48,20 @@ resolve_source_directory() {
         echo "$script_dir"
         return 0
     fi
-    TMP_BUILD_DIR="$(mktemp -d)"
-    echo "[heater] Downloading source archive from GitHub..." >&2
-    download_to_stdout "$REPO_ARCHIVE_URL" | tar -xz -C "$TMP_BUILD_DIR" --strip-components=1
-    echo "$TMP_BUILD_DIR"
+    local target_dir="./heater"
+    if [ -d "$target_dir" ] && [ -f "$target_dir/Cargo.toml" ]; then
+        echo "[heater] Found existing $target_dir repository." >&2
+        echo "$target_dir"
+        return 0
+    fi
+    echo "[heater] Installing into local folder: $target_dir" >&2
+    if command -v git >/dev/null 2>&1; then
+        git clone "$REPO_GIT_URL" "$target_dir"
+    else
+        mkdir -p "$target_dir"
+        download_to_stdout "$REPO_ARCHIVE_URL" | tar -xz -C "$target_dir" --strip-components=1
+    fi
+    echo "$target_dir"
 }
 
 build_and_install_binary() {
