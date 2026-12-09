@@ -44,7 +44,7 @@ OPTIONS:
     --target <CELSIUS>      Initial target temperature in Celsius, 30.0-82.0 (default: 65.0)
     --alpha <FLOAT>         EMA smoothing factor in (0.0, 1.0] (default: 0.2)
     --cpu-workers <COUNT>   Number of CPU heater threads (default: cores - 2)
-    --update                Download and install the latest version from GitHub
+    --update                Check for updates and install the latest version if available
     -h, --help              Print this help message and exit
 
 TUI CONTROLS:

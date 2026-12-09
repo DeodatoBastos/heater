@@ -3,6 +3,7 @@ set -euo pipefail
 
 INSTALL_DIR="${HEATER_INSTALL_DIR:-$HOME/.local/bin}"
 REPO_ARCHIVE_URL="https://github.com/DeodatoBastos/heater/archive/refs/heads/main.tar.gz"
+LATEST_COMMIT_API_URL="https://api.github.com/repos/DeodatoBastos/heater/commits/main"
 TMP_BUILD_DIR=""
 
 cleanup_temp_dir() {
@@ -61,11 +62,30 @@ resolve_source_directory() {
     echo "$TMP_BUILD_DIR"
 }
 
+resolve_build_commit() {
+    local source_dir="$1"
+    if [ -n "${HEATER_BUILD_COMMIT:-}" ]; then
+        echo "$HEATER_BUILD_COMMIT"
+        return 0
+    fi
+    if [ -d "$source_dir/.git" ] && command -v git >/dev/null 2>&1; then
+        git -C "$source_dir" rev-parse HEAD 2>/dev/null && return 0
+    fi
+    if command -v curl >/dev/null 2>&1; then
+        curl --proto '=https' --tlsv1.2 -fsSL -H "Accept: application/vnd.github.sha" "$LATEST_COMMIT_API_URL" 2>/dev/null && return 0
+    elif command -v wget >/dev/null 2>&1; then
+        wget -qO- --header="Accept: application/vnd.github.sha" "$LATEST_COMMIT_API_URL" 2>/dev/null && return 0
+    fi
+    echo "unknown"
+}
+
 build_and_install_binary() {
     local source_dir
+    local build_commit
     source_dir="$(resolve_source_directory)"
+    build_commit="$(resolve_build_commit "$source_dir")"
     echo "[heater] Fetching crates and building release binary..."
-    cargo build --release --manifest-path "$source_dir/Cargo.toml"
+    HEATER_BUILD_COMMIT="$build_commit" cargo build --release --manifest-path "$source_dir/Cargo.toml"
     mkdir -p "$INSTALL_DIR"
     install -m 0755 "$source_dir/target/release/heater" "$INSTALL_DIR/heater"
     echo "[heater] Installed binary to $INSTALL_DIR/heater"

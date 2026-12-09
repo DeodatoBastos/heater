@@ -7,7 +7,10 @@ use heater::models::{ControlMode, PidCoefficients, SensorSource, ThermalReading}
 use heater::orchestrator::ThermalOrchestrator;
 use heater::pid_regulator::{PidThermalRegulator, clamp_duty_cycle};
 use heater::thermal_sensors::ThermalSensorProbe;
-use heater::updater::{INSTALL_SCRIPT_URL, ShellCommandRunner, run_self_update};
+use heater::updater::{
+    INSTALL_SCRIPT_URL, LATEST_COMMIT_API_URL, ShellCommandRunner, UpdateOutcome,
+    format_update_outcome, run_self_update,
+};
 
 /// Named fake sensor probe returning configured readings without hardware access.
 pub struct FakeThermalSensorProbe {
@@ -134,28 +137,40 @@ fn cli_args_recognizes_help_flags() {
     assert!(help.contains("--target"));
 }
 
-/// Named fake shell runner recording invoked command without executing external processes.
+/// Named fake shell runner recording invoked commands without executing external processes.
 pub struct FakeShellCommandRunner {
     pub exit_code: i32,
+    pub captured_stdout: String,
+    pub run_call_count: usize,
     pub last_program: String,
     pub last_args: Vec<String>,
+    pub last_capture_args: Vec<String>,
 }
 
 impl FakeShellCommandRunner {
-    pub fn with_exit_code(exit_code: i32) -> Self {
+    pub fn with_response(exit_code: i32, captured_stdout: &str) -> Self {
         Self {
             exit_code,
+            captured_stdout: captured_stdout.to_string(),
+            run_call_count: 0,
             last_program: String::new(),
             last_args: Vec::new(),
+            last_capture_args: Vec::new(),
         }
     }
 }
 
 impl ShellCommandRunner for FakeShellCommandRunner {
     fn run_command(&mut self, program: &str, args: &[&str]) -> Result<i32, String> {
+        self.run_call_count += 1;
         self.last_program = program.to_string();
         self.last_args = args.iter().map(|arg| (*arg).to_string()).collect();
         Ok(self.exit_code)
+    }
+
+    fn capture_stdout(&mut self, _program: &str, args: &[&str]) -> Result<String, String> {
+        self.last_capture_args = args.iter().map(|arg| (*arg).to_string()).collect();
+        Ok(self.captured_stdout.clone())
     }
 }
 
@@ -187,16 +202,45 @@ fn cli_args_recognizes_update_flag() {
 }
 
 #[test]
-fn self_update_invokes_bash_with_install_url_and_checks_status() {
-    let mut ok_runner = FakeShellCommandRunner::with_exit_code(0);
-    assert_eq!(run_self_update(&mut ok_runner), Ok(()));
+fn self_update_skips_install_when_already_up_to_date() {
+    let sha = "8ade9d8fbfb2682816edd13b842000ecb0c15938";
+    let mut runner = FakeShellCommandRunner::with_response(0, &format!("{sha}\n"));
+    let outcome = run_self_update(&mut runner, sha).unwrap();
+    assert_eq!(
+        outcome,
+        UpdateOutcome::AlreadyUpToDate {
+            commit: "8ade9d8".to_string(),
+        }
+    );
+    assert_eq!(runner.run_call_count, 0);
+    assert_eq!(
+        runner.last_capture_args.last().map(String::as_str),
+        Some(LATEST_COMMIT_API_URL)
+    );
+    assert!(format_update_outcome(&outcome).contains("already up to date"));
+}
+
+#[test]
+fn self_update_runs_install_script_when_outdated_and_reports_errors() {
+    let old_sha = "1111111aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    let new_sha = "8ade9d8fbfb2682816edd13b842000ecb0c15938";
+    let mut ok_runner = FakeShellCommandRunner::with_response(0, new_sha);
+    let outcome = run_self_update(&mut ok_runner, old_sha).unwrap();
+    assert_eq!(
+        outcome,
+        UpdateOutcome::Updated {
+            previous_commit: "1111111".to_string(),
+            latest_commit: "8ade9d8".to_string(),
+        }
+    );
+    assert_eq!(ok_runner.run_call_count, 1);
     assert_eq!(ok_runner.last_program, "bash");
     assert_eq!(
         ok_runner.last_args.last().map(String::as_str),
         Some(INSTALL_SCRIPT_URL)
     );
 
-    let mut fail_runner = FakeShellCommandRunner::with_exit_code(2);
-    let err = run_self_update(&mut fail_runner).unwrap_err();
+    let mut fail_runner = FakeShellCommandRunner::with_response(2, new_sha);
+    let err = run_self_update(&mut fail_runner, old_sha).unwrap_err();
     assert!(err.contains("2"));
 }
