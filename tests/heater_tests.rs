@@ -1,5 +1,6 @@
 //! Integration and unit tests using named fake classes for sensor and actuator I/O.
 
+use heater::cli::{CliAction, CliConfig, format_cli_help, parse_cli_args};
 use heater::ema_tracker::{EmaFilter, RollingMetricBuffer};
 use heater::load_workers::{ThermalLoadActuator, compute_slice_timings};
 use heater::models::{ControlMode, PidCoefficients, SensorSource, ThermalReading};
@@ -113,4 +114,39 @@ fn slice_timings_splits_window_accurately() {
     assert!((busy - 0.025).abs() < 1e-6);
     assert!((sleep - 0.075).abs() < 1e-6);
     assert!(compute_slice_timings(-0.1, 0.1).is_err());
+}
+
+#[test]
+fn cli_args_recognizes_help_flags() {
+    assert_eq!(parse_cli_args(&["-h".to_string()]), Ok(CliAction::ShowHelp));
+    assert_eq!(
+        parse_cli_args(&["--help".to_string()]),
+        Ok(CliAction::ShowHelp)
+    );
+    assert_eq!(
+        parse_cli_args(&["--target".to_string(), "70".to_string(), "-h".to_string()]),
+        Ok(CliAction::ShowHelp)
+    );
+    let help = format_cli_help();
+    assert!(help.contains("--help"));
+    assert!(help.contains("-h"));
+    assert!(help.contains("--target"));
+}
+
+#[test]
+fn cli_args_parses_options_and_rejects_invalid_flags() {
+    let args: Vec<String> = ["--target", "72.5", "--alpha", "0.3", "--cpu-workers", "4"]
+        .into_iter()
+        .map(String::from)
+        .collect();
+    assert_eq!(
+        parse_cli_args(&args),
+        Ok(CliAction::Run(CliConfig {
+            target_temp_c: 72.5,
+            ema_alpha: 0.3,
+            cpu_threads: Some(4),
+        }))
+    );
+    assert!(parse_cli_args(&["--unknown".to_string()]).is_err());
+    assert!(parse_cli_args(&["--target".to_string()]).is_err());
 }

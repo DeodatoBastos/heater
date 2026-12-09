@@ -12,6 +12,7 @@ use crossterm::terminal::{
 use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
 
+use heater::cli::{CliAction, format_cli_help, parse_cli_args};
 use heater::load_workers::{ThermalLoadActuator, ThreadedLoadActuator};
 use heater::models::PidCoefficients;
 use heater::orchestrator::ThermalOrchestrator;
@@ -20,55 +21,6 @@ use heater::thermal_sensors::{
     LinuxNvmlThermalProbe, NvmlLibraryWrapper, ThermalSensorProbe, discover_cpu_temp_sysfs_path,
 };
 use heater::tui_renderer::render_dashboard_frame;
-
-/// Parsed command-line configuration for the thermal regulator.
-#[derive(Debug, Clone, PartialEq)]
-pub struct CliConfig {
-    pub target_temp_c: f64,
-    pub ema_alpha: f64,
-    pub cpu_threads: Option<usize>,
-}
-
-/// Parses command-line arguments (`--target`, `--alpha`, `--cpu-workers`).
-pub fn parse_cli_args(args: &[String]) -> Result<CliConfig, String> {
-    let mut cfg = CliConfig {
-        target_temp_c: 65.0,
-        ema_alpha: 0.2,
-        cpu_threads: None,
-    };
-    let mut idx = 0;
-    while idx < args.len() {
-        match args[idx].as_str() {
-            "--target" if idx + 1 < args.len() => {
-                cfg.target_temp_c = args[idx + 1]
-                    .parse()
-                    .map_err(|_| format!("Expected float for --target, got {:?}", args[idx + 1]))?;
-                idx += 2;
-            }
-            "--alpha" if idx + 1 < args.len() => {
-                cfg.ema_alpha = args[idx + 1]
-                    .parse()
-                    .map_err(|_| format!("Expected float for --alpha, got {:?}", args[idx + 1]))?;
-                idx += 2;
-            }
-            "--cpu-workers" if idx + 1 < args.len() => {
-                cfg.cpu_threads = Some(args[idx + 1].parse().map_err(|_| {
-                    format!(
-                        "Expected integer for --cpu-workers, got {:?}",
-                        args[idx + 1]
-                    )
-                })?);
-                idx += 2;
-            }
-            other => {
-                return Err(format!(
-                    "Expected [--target <f64>] [--alpha <f64>] [--cpu-workers <usize>], got {other:?}"
-                ));
-            }
-        }
-    }
-    Ok(cfg)
-}
 
 fn handle_key_event<P: ThermalSensorProbe, A: ThermalLoadActuator>(
     orch: &mut ThermalOrchestrator<P, A>,
@@ -157,7 +109,13 @@ fn run_tui_loop<P: ThermalSensorProbe, A: ThermalLoadActuator>(
 
 fn main() -> Result<(), String> {
     let raw_args: Vec<String> = env::args().skip(1).collect();
-    let cfg = parse_cli_args(&raw_args)?;
+    let cfg = match parse_cli_args(&raw_args)? {
+        CliAction::ShowHelp => {
+            println!("{}", format_cli_help());
+            return Ok(());
+        }
+        CliAction::Run(cfg) => cfg,
+    };
     let nvml = NvmlLibraryWrapper::open_default()?;
     let cpu_path = discover_cpu_temp_sysfs_path("/sys/class/thermal");
     let probe = LinuxNvmlThermalProbe::new(nvml, cpu_path);
