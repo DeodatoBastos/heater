@@ -7,6 +7,7 @@ use heater::models::{ControlMode, PidCoefficients, SensorSource, ThermalReading}
 use heater::orchestrator::ThermalOrchestrator;
 use heater::pid_regulator::{PidThermalRegulator, clamp_duty_cycle};
 use heater::thermal_sensors::ThermalSensorProbe;
+use heater::updater::{INSTALL_SCRIPT_URL, ShellCommandRunner, run_self_update};
 
 /// Named fake sensor probe returning configured readings without hardware access.
 pub struct FakeThermalSensorProbe {
@@ -133,6 +134,31 @@ fn cli_args_recognizes_help_flags() {
     assert!(help.contains("--target"));
 }
 
+/// Named fake shell runner recording invoked command without executing external processes.
+pub struct FakeShellCommandRunner {
+    pub exit_code: i32,
+    pub last_program: String,
+    pub last_args: Vec<String>,
+}
+
+impl FakeShellCommandRunner {
+    pub fn with_exit_code(exit_code: i32) -> Self {
+        Self {
+            exit_code,
+            last_program: String::new(),
+            last_args: Vec::new(),
+        }
+    }
+}
+
+impl ShellCommandRunner for FakeShellCommandRunner {
+    fn run_command(&mut self, program: &str, args: &[&str]) -> Result<i32, String> {
+        self.last_program = program.to_string();
+        self.last_args = args.iter().map(|arg| (*arg).to_string()).collect();
+        Ok(self.exit_code)
+    }
+}
+
 #[test]
 fn cli_args_parses_options_and_rejects_invalid_flags() {
     let args: Vec<String> = ["--target", "72.5", "--alpha", "0.3", "--cpu-workers", "4"]
@@ -149,4 +175,28 @@ fn cli_args_parses_options_and_rejects_invalid_flags() {
     );
     assert!(parse_cli_args(&["--unknown".to_string()]).is_err());
     assert!(parse_cli_args(&["--target".to_string()]).is_err());
+}
+
+#[test]
+fn cli_args_recognizes_update_flag() {
+    assert_eq!(
+        parse_cli_args(&["--update".to_string()]),
+        Ok(CliAction::SelfUpdate)
+    );
+    assert!(format_cli_help().contains("--update"));
+}
+
+#[test]
+fn self_update_invokes_bash_with_install_url_and_checks_status() {
+    let mut ok_runner = FakeShellCommandRunner::with_exit_code(0);
+    assert_eq!(run_self_update(&mut ok_runner), Ok(()));
+    assert_eq!(ok_runner.last_program, "bash");
+    assert_eq!(
+        ok_runner.last_args.last().map(String::as_str),
+        Some(INSTALL_SCRIPT_URL)
+    );
+
+    let mut fail_runner = FakeShellCommandRunner::with_exit_code(2);
+    let err = run_self_update(&mut fail_runner).unwrap_err();
+    assert!(err.contains("2"));
 }

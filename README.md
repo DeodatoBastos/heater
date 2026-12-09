@@ -37,6 +37,13 @@ Then run `heater` from anywhere:
 heater --target 65.0
 ```
 
+To view all CLI options or update to the latest version:
+
+```bash
+heater --help
+heater --update
+```
+
 ## Running from Source
 
 ```bash

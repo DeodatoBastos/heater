@@ -23,6 +23,7 @@ impl Default for CliConfig {
 pub enum CliAction {
     Run(CliConfig),
     ShowHelp,
+    SelfUpdate,
 }
 
 /// Returns plain-text CLI usage, options, and TUI keybindings.
@@ -43,6 +44,7 @@ OPTIONS:
     --target <CELSIUS>      Initial target temperature in Celsius, 30.0-82.0 (default: 65.0)
     --alpha <FLOAT>         EMA smoothing factor in (0.0, 1.0] (default: 0.2)
     --cpu-workers <COUNT>   Number of CPU heater threads (default: cores - 2)
+    --update                Download and install the latest version from GitHub
     -h, --help              Print this help message and exit
 
 TUI CONTROLS:
@@ -56,7 +58,7 @@ TUI CONTROLS:
     q / Esc                 Quit cleanly"
 }
 
-/// Parses command-line arguments into either a `Run` config or `ShowHelp`.
+/// Parses command-line arguments into `Run`, `ShowHelp`, or `SelfUpdate`.
 ///
 /// # Examples
 /// ```
@@ -72,9 +74,12 @@ pub fn parse_cli_args(args: &[String]) -> Result<CliAction, String> {
         if flag == "-h" || flag == "--help" {
             return Ok(CliAction::ShowHelp);
         }
+        if flag == "--update" {
+            return Ok(CliAction::SelfUpdate);
+        }
         if !matches!(flag, "--target" | "--alpha" | "--cpu-workers") {
             return Err(format!(
-                "Expected [--target <f64>] [--alpha <f64>] [--cpu-workers <usize>] [-h|--help], got {flag:?}"
+                "Expected [--target <f64>] [--alpha <f64>] [--cpu-workers <usize>] [--update] [-h|--help], got {flag:?}"
             ));
         }
         let value = next_flag_value(args, idx, flag)?;

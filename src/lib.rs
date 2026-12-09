@@ -8,3 +8,4 @@ pub mod orchestrator;
 pub mod pid_regulator;
 pub mod thermal_sensors;
 pub mod tui_renderer;
+pub mod updater;

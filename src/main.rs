@@ -21,6 +21,7 @@ use heater::thermal_sensors::{
     LinuxNvmlThermalProbe, NvmlLibraryWrapper, ThermalSensorProbe, discover_cpu_temp_sysfs_path,
 };
 use heater::tui_renderer::render_dashboard_frame;
+use heater::updater::{SystemShellRunner, run_self_update};
 
 fn handle_key_event<P: ThermalSensorProbe, A: ThermalLoadActuator>(
     orch: &mut ThermalOrchestrator<P, A>,
@@ -113,6 +114,10 @@ fn main() -> Result<(), String> {
         CliAction::ShowHelp => {
             println!("{}", format_cli_help());
             return Ok(());
+        }
+        CliAction::SelfUpdate => {
+            let mut runner = SystemShellRunner;
+            return run_self_update(&mut runner);
         }
         CliAction::Run(cfg) => cfg,
     };
